@@ -1,6 +1,6 @@
 # Ringfour Platform integration note
 
-The sibling `../platform` project is developing Logbook (milestone 08). An
+The sibling `../ringfour-platform` project owns Platform Logbook. An
 experimental `motion_journal.py` implements an independent, local SQLite
 journal for the proposed selective motion records. An optional dedicated
 local socket exposes journal reads and acknowledgements; it does not expose
@@ -14,8 +14,8 @@ before connecting Agent-originated information; do not infer an interface from
 the Platform event schema. Preserve
 persistent Agent journal and quarantine state during any deployment migration.
 
-See `../platform/docs/logbook-contract.md` and
-`../platform/docs/evidence/08.md` for the current proposal and test status.
+See `../ringfour-platform/docs/logbook-contract.md` and
+`../ringfour-platform/docs/evidence/08.md` for the current proposal and test status.
 
 The desired Platform Logbook selectively retains motion lifecycle and outcomes:
 accepted/refused, completed/cancelled, verified stops and guard trips. It must
