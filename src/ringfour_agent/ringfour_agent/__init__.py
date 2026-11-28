@@ -7,3 +7,5 @@ Doctrine (spec section 24, discipline 10): this package knows no robot.
 Everything robot-specific arrives via the profile. A robot-name
 if-statement anywhere in here is a bug by definition.
 """
+
+AGENT_VERSION = "1.0.0"

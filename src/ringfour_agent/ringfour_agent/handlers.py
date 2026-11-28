@@ -12,6 +12,8 @@ calls (the client SDK raises CapabilityNotSupported before the wire).
 
 from __future__ import annotations
 
+from ringfour_agent import AGENT_VERSION
+
 import asyncio
 import hashlib
 import math
@@ -237,6 +239,7 @@ def build_registry(ctx: AgentContext) -> dict[str, Handler]:
         return Welcome(
             protocol=PROTOCOL_VERSION,
             profile=profile.info,
+            agent_version=AGENT_VERSION,
             capabilities=profile.info.capabilities,
             instances=profile.instances,
             features={"boot_epoch": ctx.boot_epoch,

@@ -1,0 +1,102 @@
+name: Agent release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+  packages: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Validate versions and released SDK
+        env:
+          GH_TOKEN: ${{ secrets.RINGFOUR_SDK_READ_TOKEN || github.token }}
+        run: |
+          python - <<'PY'
+          import os, tomllib, xml.etree.ElementTree as ET
+          from pathlib import Path
+          project = tomllib.loads(Path('pyproject.toml').read_text())['project']
+          version = __import__('runpy').run_path('src/ringfour_agent/ringfour_agent/__init__.py')['AGENT_VERSION']
+          assert os.environ['GITHUB_REF_NAME'] == 'v' + version
+          assert ET.parse('src/ringfour_agent/package.xml').findtext('version') == version
+          assert 'ringfour-sdk==1.0.0' in project['dependencies']
+          PY
+          mkdir -p /tmp/sdk-release
+          gh release download v1.0.0 -R ringfour/ringfour-sdk -p SHA256SUMS -p 'ringfour_sdk-1.0.0-*.whl' -D /tmp/sdk-release
+          cd /tmp/sdk-release
+          grep 'ringfour_sdk-1.0.0-.*\.whl$' SHA256SUMS | sha256sum -c -
+      - name: Build and test distributions
+        run: |
+          python -m pip install build pytest pyyaml
+          python -m build
+          PYTHONPATH=src/ringfour_agent python -m pytest -q tests
+          python -m venv /tmp/agent-wheel-check
+          /tmp/agent-wheel-check/bin/pip install /tmp/sdk-release/ringfour_sdk-1.0.0-*.whl dist/*.whl
+          cd /tmp
+          /tmp/agent-wheel-check/bin/python -c 'import os; from importlib.metadata import version; from ringfour_agent.motion_journal import MotionJournal; assert version("ringfour-agent") == os.environ["GITHUB_REF_NAME"][1:]'
+          cd "$GITHUB_WORKSPACE"
+          python -m venv /tmp/agent-sdist-check
+          /tmp/agent-sdist-check/bin/pip install /tmp/sdk-release/ringfour_sdk-1.0.0-*.whl dist/*.tar.gz
+          cd /tmp
+          /tmp/agent-sdist-check/bin/python -c 'import os; from importlib.metadata import version; from ringfour_agent.motion_journal import MotionJournal; assert version("ringfour-agent") == os.environ["GITHUB_REF_NAME"][1:]'
+      - run: cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-distributions
+          path: dist/*
+  image:
+    needs: package
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read SDK checksum
+        env:
+          GH_TOKEN: ${{ secrets.RINGFOUR_SDK_READ_TOKEN || github.token }}
+        run: |
+          gh release download v1.0.0 -R ringfour/ringfour-sdk -p SHA256SUMS -D /tmp
+          sed -n '/  ringfour_sdk-1.0.0-py3-none-any.whl$/ {s/ .*//;p;}' /tmp/SHA256SUMS > /tmp/sdk-sha
+          test -s /tmp/sdk-sha
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and push ROS image
+        run: |
+          image=ghcr.io/ringfour/ringfour-agent:${GITHUB_REF_NAME#v}-${{ matrix.arch }}
+          if docker manifest inspect "$image" >/dev/null 2>&1; then
+            echo "Image tag already exists: $image" >&2
+            exit 1
+          fi
+          docker buildx build --platform linux/${{ matrix.arch }} \
+            --build-arg SDK_WHEEL_SHA256="$(cat /tmp/sdk-sha)" \
+            -f docker/Dockerfile \
+            -t "$image" \
+            --push .
+  publish:
+    needs: [package, image]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-distributions
+          path: dist
+      - name: Publish immutable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -z "$(gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json id --jq .id 2>/dev/null)"
+          gh release create "$GITHUB_REF_NAME" dist/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --verify-tag

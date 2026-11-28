@@ -5,9 +5,9 @@
 # and pulled onto a robot that has never seen this repo; the only things
 # supplied at runtime are the profile YAML, the ROS graph and a state dir.
 #
-# Build from ringfour-agent with the SDK as an explicit named source context:
+# Build from ringfour-agent with the exact released SDK wheel checksum:
 #
-#   docker build --build-context sdk=../ringfour-sdk -f docker/Dockerfile -t ringfour-agent:preview .
+#   docker build --build-arg SDK_WHEEL_SHA256=<verified-sha256> -f docker/Dockerfile -t ringfour-agent:preview .
 #
 # WHY ros-core AND NOT ros-base: the agent needs exactly one thing out of the
 # 560 MB ros-base adds, tf2_ros_py, which is 3 MB on its own.
@@ -35,6 +35,7 @@ RUN apt-get update \
         python3-colcon-common-extensions \
         python3-numpy \
         python3-pip \
+        curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build
@@ -68,12 +69,17 @@ RUN source "/opt/ros/${ROS_DISTRO}/setup.bash" \
 # --no-deps ON THE SDK IS LOAD-BEARING: its dependency list includes numpy, and
 # an unconstrained pip resolves that to numpy 2.x. Shadowing ros-core's
 # numpy 1.26 breaks rclpy's C extensions, which were compiled against it.
-COPY --from=sdk . ./ringfour-sdk
+ARG SDK_WHEEL_URL=https://github.com/ringfour/ringfour-sdk/releases/download/v1.0.0/ringfour_sdk-1.0.0-py3-none-any.whl
+ARG SDK_WHEEL_SHA256
+RUN test -n "$SDK_WHEEL_SHA256" \
+    && curl -fL --retry 3 "$SDK_WHEEL_URL" -o /tmp/ringfour-sdk.whl \
+    && echo "$SDK_WHEEL_SHA256  /tmp/ringfour-sdk.whl" | sha256sum -c - \
+    && mv /tmp/ringfour-sdk.whl /tmp/ringfour_sdk-1.0.0-py3-none-any.whl
 RUN SITE="/opt/ringfour/lib/python$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')/site-packages" \
     && pip install --no-cache-dir --break-system-packages --target "${SITE}" \
         'pydantic>=2.5' 'websockets>=12' \
     && pip install --no-cache-dir --break-system-packages --target "${SITE}" \
-        --no-deps ./ringfour-sdk \
+        --no-deps /tmp/ringfour_sdk-1.0.0-py3-none-any.whl \
     && rm -rf "${SITE}/bin"
 
 

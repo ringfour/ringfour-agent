@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ringfour-agent"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Ringfour ROS 2 agent"
 requires-python = ">=3.10"
-dependencies = ["ringfour-sdk==0.1.0.dev0", "pyyaml>=6"]
+dependencies = ["ringfour-sdk==1.0.0", "pyyaml>=6"]
 
 [project.scripts]
 ringfour-agent = "ringfour_agent.main:main"
@@ -16,3 +16,6 @@ ringfour-onboard = "ringfour_agent.onboard:main"
 [tool.setuptools.packages.find]
 where = ["src/ringfour_agent"]
 include = ["ringfour_agent*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "ringfour_agent.AGENT_VERSION"}

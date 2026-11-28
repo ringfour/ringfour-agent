@@ -2,12 +2,28 @@
 
 The ROS 2 bridge for the [Ringfour SDK](../ringfour-sdk). It preserves the A–C lifecycle, lease, reconciliation and recovery contracts. Robot specifics come from a reviewed profile.
 
-Build from this repository with the SDK as an explicit named build context:
+Release builds obtain the exact SDK `1.0.0` wheel from its GitHub Release and
+verify its SHA-256 before installation. The ROS image preserves the ROS supplied
+NumPy ABI and installs that wheel without replacing NumPy. After publishing the
+SDK release, supply its wheel checksum for a local Agent image build:
 
 ```sh
-docker build --build-context sdk=../ringfour-sdk -f docker/Dockerfile -t ringfour-agent:c-preview .
-docker run --rm ringfour-agent:c-preview agent --help
+docker build --build-arg SDK_WHEEL_SHA256=<SDK wheel SHA-256> \
+  -f docker/Dockerfile -t ringfour-agent:preview .
 ```
+
+The Agent release workflow builds separate AMD64 and ARM64 images after its
+package tests pass. Operators use their reviewed image digests for deployment.
+
+## Integrator update
+
+Studio's Agent version notice is informational. The robot owner or integrator
+selects and deploys an Agent image; the Daemon does not replace it. For an
+update, use the robot's existing maintenance gate and confirm the robot is
+idle. Pin the reviewed Agent image by digest, retain the profile, ROS network
+settings, state volume and audit records, and verify the Agent handshake and
+capabilities before returning the robot to service. Roll back only when the
+saved state is compatible with the earlier Agent.
 
 For Python packaging: `uv build`. `ringfour-agent` and `ringfour-onboard` are the installed commands; running them requires the ROS 2 environment. The nested `src/ringfour_agent` package remains colcon-installable; the image installs its ROS console scripts `agent` and `onboard`.
 
@@ -22,4 +38,4 @@ idle and inhibited. It removes only that model quarantine; the inhibit and any
 unclean-restart quarantine remain, and no physical stop is asserted. A genuine
 model change or unavailable model still requires investigation.
 
-Tests and the dashboard live in [ringfour-testing](../ringfour-testing). This build does not launch or modify a robot or the SaaS stack.
+Repository-local motion journal and handoff tests run during the Agent release. The broader robot acceptance environment remains in [ringfour-testing](../ringfour-testing). This build does not launch or modify a robot or the SaaS stack.

@@ -13,9 +13,15 @@ async def request(path, body):
     reader, writer = await asyncio.open_unix_connection(str(path))
     writer.write(json.dumps(body).encode() + b'\n')
     await writer.drain()
-    raw = await reader.readline()
+    try:
+        raw = await reader.readline()
+    except ConnectionResetError:
+        raw = b''
     writer.close()
-    await writer.wait_closed()
+    try:
+        await writer.wait_closed()
+    except ConnectionResetError:
+        pass
     return json.loads(raw) if raw else None
 
 
