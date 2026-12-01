@@ -39,3 +39,12 @@ unclean-restart quarantine remain, and no physical stop is asserted. A genuine
 model change or unavailable model still requires investigation.
 
 Repository-local motion journal and handoff tests run during the Agent release. The broader robot acceptance environment remains in [ringfour-testing](../ringfour-testing). This build does not launch or modify a robot or the SaaS stack.
+
+
+## Public robot profile documentation
+
+The authored pages are in [public-docs/agent](public-docs/agent/index.md).
+The tagged release workflow validates them against the built wheel and ships
+`ringfour-agent-docs.tar.gz` alongside the package and `SHA256SUMS`.
+The bundle includes generated reference material and a manifest identifying the
+component version, release tag, and source commit.

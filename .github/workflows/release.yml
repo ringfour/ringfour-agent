@@ -44,6 +44,14 @@ jobs:
           /tmp/agent-sdist-check/bin/pip install /tmp/sdk-release/ringfour_sdk-1.0.0-*.whl dist/*.tar.gz
           cd /tmp
           /tmp/agent-sdist-check/bin/python -c 'import os; from importlib.metadata import version; from ringfour_agent.motion_journal import MotionJournal; assert version("ringfour-agent") == os.environ["GITHUB_REF_NAME"][1:]'
+      - name: Validate and package public agent docs
+        run: |
+          /tmp/agent-wheel-check/bin/python scripts/package-public-docs.py \
+            --wheel dist/ringfour_agent-*.whl \
+            --release-tag "$GITHUB_REF_NAME" \
+            --source-commit "$GITHUB_SHA" \
+            --output dist/ringfour-agent-docs.tar.gz \
+            --require-clean-docs
       - run: cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
