@@ -18,6 +18,12 @@ print(profile.instances)
 
 The parser checks required fields, the protocol version, and model validators. Unknown top-level fields are rejected. Some nested sections accept extension fields, so a successful parse is not proof that every nested key is used. Compare the fields with the [profile reference](./profile-reference.md).
 
+## Check the Base101 simulator profile
+
+The [Base101 simulator profile](https://github.com/robocore-labs/base101/blob/1f1a4004ac7dfb2257b8ce7a6e40fa4a9a795ece/profiles/base101.yaml) is the configuration mounted by Ringfour Virtual at commit `5aa636a`. Run the check above with that file. The Agent reports the named camera `base` from the `cameras` mapping. A connected SDK client can look up `robot.cameras["base"]`.
+
+This check verifies the declared capability and camera name. Run the SDK's [camera observation example](https://ringfour.eu/docs/sdk/observations/) against the simulator to check that the stream supplies frames. Base101 uses a separate hardware profile for its physical ROS topic mappings.
+
 ## Check the running ROS graph and SDK observations
 
 1. Compare topic names and message types against the deployment. Inspect the TF frames and live robot description used by the profile.

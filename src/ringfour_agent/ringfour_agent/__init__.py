@@ -8,4 +8,4 @@ Everything robot-specific arrives via the profile. A robot-name
 if-statement anywhere in here is a bug by definition.
 """
 
-AGENT_VERSION = "1.0.0"
+AGENT_VERSION = "1.0.1"

@@ -27,9 +27,11 @@ lidar:
   scan: /scan
 ```
 
-The key `inspection` is the name an App uses to select the camera. Include `depth` only when your stack supplies it. A color-only camera can still expose color frames. Depth geometry also needs appropriate intrinsics, timestamps, and TF. Set `optical: true` only when the configured frame uses ROS optical axes. If `frame` is omitted, the Agent uses the camera-info header's frame ID for this mapping.
+The key `inspection` is the name an App uses to select the camera. The Agent subscribes to `sensor_msgs/msg/Image` for `rgb` and `depth`, and `sensor_msgs/msg/CameraInfo` for `info`. The `lidar.scan` topic must publish `sensor_msgs/msg/LaserScan`. Check the live topic types as part of [profile validation](./validate-a-profile.md).
 
-Keep timestamps meaningful. Tune `sync_tolerance` for known capture skew between valid frames. Use `max_stream_fps` to cap the rates clients can request, and `frame_ttl` to define how long capture handles remain usable for geometry queries. The `cloud` field is accepted by the schema. This release's camera cloud path derives points from depth.
+Include `depth` only when your stack supplies it. A color-only camera can still expose color frames. Depth geometry also needs appropriate intrinsics, timestamps, and TF. Set `optical: true` only when the configured frame uses ROS optical axes. If `frame` is omitted, the Agent uses the camera-info header's frame ID for this mapping.
+
+Keep timestamps meaningful. `sync_tolerance` sets the allowed color and depth timestamp difference in seconds. Omit it to use the Agent default of 0.05 seconds. `max_stream_fps` caps the requested stream rate and defaults to 15 frames per second. `frame_ttl` controls how long a capture handle remains usable for a geometry query and defaults to 30 seconds. The `cloud` field is accepted by the schema. This release's camera cloud path derives points from depth.
 
 ## Choose a mapping for other telemetry
 
