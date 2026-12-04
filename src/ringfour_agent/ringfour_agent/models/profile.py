@@ -112,6 +112,14 @@ class FramesConfig(_Section):
     base: str
 
 
+class NavigationConfig(BaseModel):
+    """Select a navigation plugin and pass it backend-specific configuration."""
+
+    model_config = ConfigDict(frozen=True, extra='forbid')
+    backend: str = 'nav2'
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
 class MobilityConfig(_Section):
     locomotion: Locomotion
     cmd_vel: str | None = None
@@ -122,6 +130,7 @@ class MobilityConfig(_Section):
     odom_topic: str | None = None
     nav2_navigate_to_pose: str | None = None
     nav2_follow_waypoints: str | None = None
+    navigation: NavigationConfig | None = None
     max_linear: float | None = None   # m/s, server-side safety clamp
     max_angular: float | None = None  # rad/s
     arrival_position_tolerance: float = Field(default=.1, gt=0, allow_inf_nan=False)  # m, full 3D
@@ -499,6 +508,8 @@ class EnvironmentConfig(_Section):
 class SlamConfig(_Section):
     backend: str = "slam_toolbox"
     map_dir: str | None = None
+    map_topic: str = '/map'
+    config: dict[str, Any] = Field(default_factory=dict)
 
 
 class ExplorationConfig(_Section):

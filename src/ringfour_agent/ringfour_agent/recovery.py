@@ -47,9 +47,12 @@ def recover_mobility(ctx):
     require_mobility_stop(ctx.ros, policy, age)
     # Independent stop paths; an acknowledgement is never the stopping evidence.
     failures = []
-    for name in ("nav_cancel", "publish_zero"):
+    stops = [("publish_zero", ctx.ros.publish_zero)]
+    if ctx.navigation is not None:
+        stops.insert(0, ("cancel navigation", ctx.navigation.cancel))
+    for name, stop in stops:
         try:
-            getattr(ctx.ros, name)()
+            stop()
         except Exception as exc:
             failures.append({"step": name, "error": str(exc)})
     if failures:
@@ -108,9 +111,10 @@ def recover_restart(ctx, resource="restart"):
     actions = [f'/{controller}/follow_joint_trajectory' for group in ctx.groups.values()
                for controller in group.controllers.values()]
     mobility = ctx.profile.spec.mobility
-    if mobility is not None and mobility.nav2_navigate_to_pose:
-        actions.append(mobility.nav2_navigate_to_pose)
-    for name in dict.fromkeys(actions):ctx.ros.cancel_all_goals(name)
+    for name in dict.fromkeys(actions):
+        ctx.ros.cancel_all_goals(name)
+    if ctx.navigation is not None:
+        actions.extend(ctx.navigation.recover())
     policy=ctx.profile.spec.safety.stop_verification
     age=ctx.profile.spec.safety.feedback_max_age
     reports={}

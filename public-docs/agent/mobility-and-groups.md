@@ -5,7 +5,9 @@ description: Describe the base and joint groups with the ROS interfaces and feed
 
 ## Map the base
 
-`mobility.locomotion` is one of `differential`, `omni`, or `legged`. Map `odom_topic` to measured odometry. Where the robot supports the operation, `cmd_vel` names its command topic and `nav2_navigate_to_pose` identifies the Nav2 action endpoint. Set `cmd_vel_stamped` according to the receiving controller's message type. It defaults to `true`.
+`mobility.locomotion` is one of `differential`, `omni`, or `legged`. Map `odom_topic` to measured odometry. Where the robot supports the operation, `cmd_vel` names its command topic. Set `cmd_vel_stamped` according to the receiving controller's message type. It defaults to `true`.
+
+Select a navigation plugin through `mobility.navigation`. Existing profiles can continue to use `mobility.nav2_navigate_to_pose` to select Nav2 and specify its action endpoint. [Configure an algorithm plugin](./algorithm-plugins.md).
 
 `max_linear` and `max_angular` are optional configured limits in metres per second and radians per second. Arrival tolerances have units of metres and radians. Choose values based on the robot's integration and measured behavior.
 

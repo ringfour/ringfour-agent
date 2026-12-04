@@ -12,7 +12,7 @@ setup(
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
     ],
-    install_requires=['setuptools', 'ringfour-sdk==1.0.0', 'pyyaml>=6'],
+    install_requires=['setuptools', 'ringfour-sdk==1.0.3', 'pyyaml>=6'],
     zip_safe=True,
     maintainer='Cristi Dragomir',
     maintainer_email='cristidragomir97@gmail.com',
@@ -20,6 +20,13 @@ setup(
     license='MIT',
     tests_require=['pytest'],
     entry_points={
+        'ringfour_agent.slam': [
+            'slam_toolbox = ringfour_agent.plugins.slam_toolbox:SlamToolboxPlugin',
+            'rtabmap = ringfour_agent.plugins.rtabmap:RtabmapPlugin',
+        ],
+        'ringfour_agent.navigation': [
+            'nav2 = ringfour_agent.plugins.nav2:Nav2Plugin',
+        ],
         'console_scripts': [
             'agent = ringfour_agent.main:main',
             'ringfour-agent = ringfour_agent.main:main',

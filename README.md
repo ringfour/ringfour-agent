@@ -2,7 +2,7 @@
 
 The ROS 2 bridge for the [Ringfour SDK](../ringfour-sdk). It preserves the A–C lifecycle, lease, reconciliation and recovery contracts. Robot specifics come from a reviewed profile.
 
-Release builds obtain the exact SDK `1.0.0` wheel from its GitHub Release and
+Release builds obtain the exact SDK `1.0.3` wheel from its GitHub Release and
 verify its SHA-256 before installation. The ROS image preserves the ROS supplied
 NumPy ABI and installs that wheel without replacing NumPy. After publishing the
 SDK release, supply its wheel checksum for a local Agent image build:

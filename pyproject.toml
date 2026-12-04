@@ -7,11 +7,18 @@ name = "ringfour-agent"
 dynamic = ["version"]
 description = "Ringfour ROS 2 agent"
 requires-python = ">=3.10"
-dependencies = ["ringfour-sdk==1.0.0", "pyyaml>=6"]
+dependencies = ["ringfour-sdk==1.0.3", "pyyaml>=6"]
 
 [project.scripts]
 ringfour-agent = "ringfour_agent.main:main"
 ringfour-onboard = "ringfour_agent.onboard:main"
+
+[project.entry-points."ringfour_agent.slam"]
+slam_toolbox = "ringfour_agent.plugins.slam_toolbox:SlamToolboxPlugin"
+rtabmap = "ringfour_agent.plugins.rtabmap:RtabmapPlugin"
+
+[project.entry-points."ringfour_agent.navigation"]
+nav2 = "ringfour_agent.plugins.nav2:Nav2Plugin"
 
 [tool.setuptools.packages.find]
 where = ["src/ringfour_agent"]

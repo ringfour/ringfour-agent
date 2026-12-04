@@ -134,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
             motion_handoff_path=args.motion_handoff_socket,
             access_policy=AccessPolicy(trusted_tcp=args.trusted_tcp),
         )
-    except (GroupValidationError, RpcError) as exc:
+    except (GroupValidationError, RpcError, ValueError) as exc:
         # The profile disagrees with the robot in front of it. Better an
         # exit code now than a None mid-mission (spec 8.6).
         log.error("profile %s: %s", args.profile, exc)

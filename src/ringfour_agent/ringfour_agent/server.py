@@ -223,7 +223,16 @@ class AgentServer:
             await asyncio.to_thread(self._ctx.control.end_all, reason="agent shutdown")
         if getattr(self, "_slam_monitor", None) is not None:
             self._slam_monitor.cancel()
+            await asyncio.gather(self._slam_monitor, return_exceptions=True)
             self._slam_monitor = None
+        for plugin in (self._ctx.navigation, self._ctx.slam_plugin):
+            if plugin is not None:
+                try:
+                    await asyncio.to_thread(plugin.close)
+                except Exception as exc:
+                    self._ctx.lock.quarantine['shutdown'] = {
+                        'reason': 'plugin shutdown failed', 'backend': plugin.identifier, 'error': str(exc)}
+                    log.exception('plugin shutdown failed')
         self._ctx.streams.close()
         for server in self._servers:
             server.close()

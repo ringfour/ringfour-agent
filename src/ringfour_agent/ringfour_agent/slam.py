@@ -1,24 +1,7 @@
-"""SLAM orchestration (spec section 11): the mode_manager's successor.
+"""Core SLAM orchestration: map identity, registry, places and grid export.
 
-slam_toolbox stays up for the whole session (base101_slam launch);
-everything here is service calls and bookkeeping, never process control.
-Modes (Cristi's ruling, 2026-06-12): start() resumes mapping, stop()
-pauses it (idle), load()/localize() switch to localization via
-deserialize. Userland lifecycle control comes later; for now the nodes
-are assumed up.
-
-Map storage layout (one directory per map under the profile's
-slam.map_dir, default ~/.ringfour/maps):
-
-    <map_dir>/<name>/<name>.posegraph + .data   serialized pose graph
-    <map_dir>/<name>/grid.png + grid.yaml       2D occupancy export
-    <map_dir>/<name>/map_info.yaml              MapInfo metadata
-
-Localization quality is a HEURISTIC (slam_toolbox exposes no metric):
-a 2 Hz monitor tracks the map->odom correction; smooth drift is healthy,
-jumps mean scan-matching is fighting. quality = exp(-jumps); is_lost =
-no TF at all or quality below 0.2. Honest enough for watches and
-wait_for_localization; revisit if a real metric appears.
+Native data, mode transitions and localization quality belong to the selected
+algorithm plugin. Standard occupancy grids remain ROS infrastructure.
 """
 
 from __future__ import annotations
@@ -70,158 +53,136 @@ _CELL_OCCUPIED_MIN = 65        # writing: cell >= this is occupied
 _YAML_FREE_THRESH = 0.196      # reading: keeps grey unknown, not free
 _YAML_OCCUPIED_THRESH = 0.65
 
-# Correction jumps (meters per sample at 2 Hz) that count as "fighting".
-_JUMP_METERS = 0.05
-_JUMP_DECAY = 0.85  # per sample; ~3 s to forgive one jump
-
-
 class SlamManager:
-    """Mode state machine + map files for one robot."""
+    """Public SLAM behavior, with backend-specific operations delegated."""
 
-    def __init__(self, ros: Any, map_dir: str | None) -> None:
+    def __init__(self, ros: Any, map_dir: str | None, plugin) -> None:
         self._ros = ros
+        self.plugin = plugin
         self.map_dir = Path(map_dir or "~/.ringfour/maps").expanduser()
-        self.map_dir.mkdir(parents=True, exist_ok=True)
-        self.mode = SlamMode.MAPPING
         self.active_map = SCRATCH_MAP
-        # quality monitor state (read by watches via ctx.watch_paths)
-        self.quality: float = 0.0
-        self._last_correction: tuple[float, float, float] | None = None
-        self._jump_level = 1.0  # 1.0 = no recent jumps -> quality 1.0
+        self.quality = 0.0
 
-    # -- mode switching ---------------------------------------------------------
+    @property
+    def mode(self):
+        return self.plugin.mode
 
-    def start(self, preserve_graph: bool = False) -> SlamMode:
-        """Ensure mapping mode. From idle: unpause. From localization:
-        reset the graph and map fresh (the loaded map stays on disk).
-
-        slam_toolbox's Pause service is a TOGGLE; the bridge is the only
-        mode owner (doctrine), so we track paused-ness here rather than
-        trusting the response shape.
-        """
-        if self.mode is SlamMode.IDLE:
-            self._ros.slam_pause_toggle()   # paused -> running
-        elif self.mode is SlamMode.LOCALIZATION:
-            if not preserve_graph:
-                self._ros.slam_reset(pause=False)
-            # Keep places when resuming the loaded graph without a reset.
+    def start(self, preserve_graph=False):
+        self.plugin.preflight_start(preserve_graph)
+        previous = self.mode
+        self.plugin.start(preserve_graph)
+        if previous is SlamMode.LOCALIZATION:
             source = self.map_dir / self.active_map / "places.yaml"
             if preserve_graph and source.exists():
                 target = self.map_dir / SCRATCH_MAP / "places.yaml"
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, target)
             self.active_map = SCRATCH_MAP
-        self.mode = SlamMode.MAPPING
         return self.mode
 
-    def stop(self) -> SlamMode:
-        """Pause map building (idle). The map and TF stay published."""
-        if self.mode is SlamMode.MAPPING:
-            self._ros.slam_pause_toggle()   # running -> paused
-            self.mode = SlamMode.IDLE
+    def stop(self):
+        self.plugin.require('stop')
+        self.plugin.stop()
         return self.mode
 
-    # -- save / load ---------------------------------------------------------------
-
-    def save(self, name: str) -> dict[str, Any]:
-        """Serialize pose graph + export the 2D grid + write metadata.
-        Places saved on the scratch map migrate to the named map."""
+    def save(self, name):
+        self.plugin.require('save')  # Before creating directories or changing identity.
         self._check_name(name)
         target = self.map_dir / name
+        existing = target / 'map_info.yaml'
+        if existing.exists() and self.map_info(name).get('backend') != self.plugin.identifier:
+            raise RpcError('RingfourError', f'map {name!r} belongs to another SLAM backend')
         target.mkdir(parents=True, exist_ok=True)
-        self._ros.slam_serialize(str(target / name))
-        grid_info = self._export_grid(target)
+        reference = self.plugin.save(target, name)
+        grid = self._export_grid(target)
         info = {
-            "name": name,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "resolution": grid_info.get("resolution", 0.05),
-            "dimensions": grid_info.get("dimensions", [0.0, 0.0]),
-            "backend": "slam_toolbox",
-            "is_3d": False,
+            'name': name, 'created_at': datetime.now(timezone.utc).isoformat(),
+            'resolution': grid.get('resolution', .05),
+            'dimensions': grid.get('dimensions', [0., 0.]),
+            'backend': self.plugin.identifier, 'is_3d': False,
         }
-        (target / "map_info.yaml").write_text(yaml.safe_dump(info))
-        source_places = self.map_dir / self.active_map / "places.yaml"
-        if source_places.exists() and source_places != target / "places.yaml":
-            shutil.copyfile(source_places, target / "places.yaml")
+        (target / 'native.yaml').write_text(yaml.safe_dump({
+            'backend': self.plugin.identifier, 'reference': reference}))
+        (target / 'map_info.yaml').write_text(yaml.safe_dump(info))
+        places = self.map_dir / self.active_map / 'places.yaml'
+        if places.exists() and places != target / 'places.yaml':
+            shutil.copyfile(places, target / 'places.yaml')
         self.active_map = name
         return info
 
-    def load(self, name: str) -> None:
-        """Load a saved map and continue MAPPING on top of it."""
-        posegraph = self._posegraph_path(name)
-        self._ros.slam_deserialize(str(posegraph), match_type=1)
+    def load(self, name):
+        self.plugin.require('load')
+        reference = self._reference(name)
+        self.plugin.load(reference)
         self.active_map = name
-        self.mode = SlamMode.MAPPING
 
-    def localize(self, pose: dict[str, Any] | None = None,
-                 name: str | None = None) -> None:
-        """Switch to localization mode against a saved map.
-
-        ``name`` defaults to the active map; ``pose`` (wire Pose dict)
-        defaults to the robot's current pose estimate — good enough when
-        the robot hasn't been kidnapped since mapping.
-        """
+    def localize(self, pose=None, name=None):
+        self.plugin.require('localize')  # Never substitute an unnamed backend DB.
         name = name or self.active_map
         if name == SCRATCH_MAP:
-            raise RpcError(
-                "RingfourError",
-                "no saved map to localize against — slam.save() first "
-                "(or slam.load() a saved one)",
-            )
-        posegraph = self._posegraph_path(name)
-        x, y, theta = self._initial_pose(pose)
-        self._ros.slam_deserialize(str(posegraph), match_type=3,
-                                   x=x, y=y, theta=theta)
+            raise RpcError('RingfourError', 'no saved map to localize against — slam.save() first (or slam.load() a saved one)')
+        reference = self._reference(name)
+        self.plugin.localize(reference, self._initial_pose(pose))
         self.active_map = name
-        self.mode = SlamMode.LOCALIZATION
 
-    def relocalize(self) -> None:
-        """Re-run localization at the current pose estimate (the
-        is_lost recovery path)."""
-        self.localize()
+    def relocalize(self):
+        self.plugin.require('relocalize')
+        if self.active_map == SCRATCH_MAP:
+            raise RpcError('RingfourError', 'no saved map to relocalize against')
+        self.plugin.relocalize(self._reference(self.active_map), self._initial_pose(None))
 
-    def _initial_pose(self, pose: dict[str, Any] | None) -> tuple:
+    def _initial_pose(self, pose):
         if pose is not None:
-            yaw = _yaw_of(pose)
-            return float(pose.get("x", 0.0)), float(pose.get("y", 0.0)), yaw
+            return pose
         try:
-            state = self._ros.get_state()
-            current = state["pose"]
-            return current["x"], current["y"], _yaw_of(current)
+            return self._ros.get_state()['pose']
         except Exception:
-            return 0.0, 0.0, 0.0  # no odom yet: best effort from origin
+            return {'x': 0., 'y': 0., 'q': {'w': 1.}}
 
-    # -- map registry ---------------------------------------------------------------
+    def saved_maps(self):
+        if 'load' not in self.plugin.operations:
+            return []
+        names = set(self.plugin.legacy_maps(self.map_dir))
+        for path in self.map_dir.glob('*/native.yaml'):
+            data = yaml.safe_load(path.read_text()) or {}
+            if data.get('backend') == self.plugin.identifier:
+                names.add(path.parent.name)
+        # Never advertise another backend's map through legacy discovery.
+        return sorted(name for name in names if not (self.map_dir / name / 'map_info.yaml').exists()
+                      or self.map_info(name).get('backend') == self.plugin.identifier)
 
-    def saved_maps(self) -> list[str]:
-        return sorted(
-            p.parent.name for p in self.map_dir.glob("*/*.posegraph"))
-
-    def map_info(self, name: str) -> dict[str, Any]:
-        path = self.map_dir / name / "map_info.yaml"
+    def map_info(self, name):
+        self._check_name(name)
+        path = self.map_dir / name / 'map_info.yaml'
         if not path.exists():
-            raise RpcError("RingfourError", f"no saved map {name!r}")
+            raise RpcError('RingfourError', f'no saved map {name!r}')
         return yaml.safe_load(path.read_text())
 
-    def delete(self, name: str) -> None:
+    def _reference(self, name):
         self._check_name(name)
         target = self.map_dir / name
-        if not target.is_dir():
-            raise RpcError("RingfourError", f"no saved map {name!r}")
-        if name == self.active_map:
-            raise RpcError("RingfourError",
-                           f"map {name!r} is active; switch maps first")
-        shutil.rmtree(target)
+        if (target / 'map_info.yaml').exists():
+            if self.map_info(name).get('backend') != self.plugin.identifier:
+                raise RpcError('RingfourError', f'map {name!r} belongs to another SLAM backend')
+        manifest = target / 'native.yaml'
+        if manifest.exists():
+            data = yaml.safe_load(manifest.read_text()) or {}
+            if data.get('backend') != self.plugin.identifier:
+                raise RpcError('RingfourError', f'map {name!r} belongs to another SLAM backend')
+            return data['reference']
+        legacy = self.plugin.legacy_maps(self.map_dir)
+        if name in legacy:
+            return legacy[name]
+        raise RpcError('RingfourError', f'no saved map {name!r} (have: {self.saved_maps()})')
 
-    def _posegraph_path(self, name: str) -> Path:
+    def delete(self, name):
+        self.plugin.require('delete')
         self._check_name(name)
-        path = self.map_dir / name / f"{name}.posegraph"
-        if not path.exists():
-            raise RpcError(
-                "RingfourError",
-                f"no saved map {name!r} (have: {self.saved_maps()})",
-            )
-        return path.with_suffix("")  # slam_toolbox wants the stem
+        if name == self.active_map:
+            raise RpcError('RingfourError', f'map {name!r} is active; switch maps first')
+        reference = self._reference(name)
+        self.plugin.delete(reference)
+        shutil.rmtree(self.map_dir / name)
 
     @staticmethod
     def _check_name(name: str) -> None:
@@ -240,13 +201,13 @@ class SlamManager:
         rules below are map_io.cpp's, so the output is the same file the
         CLI wrote and map_server still loads it.
 
-        Best effort, as before: if there is no map yet, the pose graph is
+        Best effort, as before: if there is no map yet, the native map is
         still saved and the grid is skipped.
         """
         try:
             grid = self._ros.map_grid(wait=1.0)
         except Exception as exc:
-            log.warning("no grid on /map (%s); pose graph saved, grid "
+            log.warning("no grid on /map (%s); native map saved, grid "
                         "export skipped", exc)
             return {}
 
@@ -265,7 +226,7 @@ class SlamManager:
                 "free_thresh": _YAML_FREE_THRESH,
             }, sort_keys=False))
         except (OSError, KeyError, TypeError, ValueError) as exc:
-            log.warning("grid export failed (%s); pose graph saved", exc)
+            log.warning("grid export failed (%s); native map saved", exc)
             return {}
 
         return {
@@ -274,27 +235,14 @@ class SlamManager:
                            grid["height"] * resolution],
         }
 
-    # -- localization quality (heuristic) ---------------------------------------------
-
-    def sample_quality(self) -> None:
-        """One monitor tick: update self.quality from map->odom motion."""
-        correction = self._ros.map_odom_correction()
-        if correction is None:
+    def sample_quality(self):
+        quality = self.plugin.sample_quality()
+        # The existing wire requires a number. Zero means no localization
+        # evidence, never a successful estimate. Unsupported waits fail early.
+        self.quality = 0.0 if quality is None else float(quality)
+        if not math.isfinite(self.quality) or not 0 <= self.quality <= 1:
             self.quality = 0.0
-            self._last_correction = None
-            return
-        if self._last_correction is not None:
-            dx = correction[0] - self._last_correction[0]
-            dy = correction[1] - self._last_correction[1]
-            if math.hypot(dx, dy) > _JUMP_METERS:
-                # Bound memory of old jumps: repeated multiplication can
-                # underflow to zero, which can never recover by division.
-                self._jump_level = max(.01, self._jump_level * .3)
-            else:
-                self._jump_level = min(
-                    1.0, self._jump_level / _JUMP_DECAY)  # recover slowly
-        self._last_correction = correction
-        self.quality = max(0.0, min(1.0, self._jump_level))
+            raise ValueError('SLAM plugin returned invalid localization quality')
 
     @property
     def is_lost(self) -> bool:
@@ -303,13 +251,13 @@ class SlamManager:
     def state(self) -> dict[str, Any]:
         return {
             "mode": self.mode,
-            "backend": "slam_toolbox",
+            "backend": self.plugin.identifier,
             "active_map": (None if self.active_map == SCRATCH_MAP
                            else self.active_map),
             "localization_quality": self.quality,
             "is_lost": self.is_lost,
             "saved_maps": self.saved_maps(),
-            "supports_preserve_graph": True,
+            "supports_preserve_graph": "preserve_graph" in self.plugin.operations,
         }
 
 
@@ -318,9 +266,15 @@ async def run_quality_monitor(slam: SlamManager,
     """2 Hz background sampler updating slam.quality (feeds the
     slam.localization_quality watch path and wait_for_localization)."""
     while True:
+        sample = asyncio.create_task(asyncio.to_thread(slam.sample_quality))
         try:
-            await asyncio.to_thread(slam.sample_quality)
+            await asyncio.shield(sample)
+        except asyncio.CancelledError:
+            # Do not destroy plugin clients while a bounded sample uses them.
+            await asyncio.gather(sample, return_exceptions=True)
+            raise
         except Exception:
+            slam.quality = 0.0
             log.exception("slam quality sample failed")
         await asyncio.sleep(interval)
 

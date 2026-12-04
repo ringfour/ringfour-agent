@@ -134,8 +134,39 @@ def build_agent(
     if ros is not None and profile.spec.actions:
         ctx.actions = VendorActions(ros, profile.spec.actions, audit,
                                     ctx.safety, lock, profile=profile, groups=groups, allow_unverified_stops=allow_unverified_stops)
-    if ros is not None and "slam" in profile.info.capabilities:
-        ctx.slam = SlamManager(ros, profile.spec.slam.map_dir)
+    if ros is not None:
+        from .plugins.loader import load_plugin, PluginLoadError
+        selected = []
+        try:
+            mobility = profile.spec.mobility
+            navigation = mobility.navigation if mobility is not None else None
+            legacy = mobility.nav2_navigate_to_pose if mobility is not None else None
+            if navigation is not None or legacy:
+                backend = navigation.backend if navigation is not None else 'nav2'
+                config = dict(navigation.config) if navigation is not None else {}
+                if legacy:
+                    if backend != 'nav2' or config.get('navigate_to_pose', legacy) != legacy:
+                        raise PluginLoadError('mobility.navigation conflicts with legacy nav2_navigate_to_pose')
+                    config.setdefault('navigate_to_pose', legacy)
+                ctx.navigation = load_plugin('navigation', backend, config, ros.plugin_runtime())
+                selected.append(ctx.navigation)
+            if profile.spec.slam is not None:
+                spec = profile.spec.slam
+                ctx.slam_plugin = load_plugin('slam', spec.backend, spec.config, ros.plugin_runtime())
+                selected.append(ctx.slam_plugin)
+                ctx.slam = SlamManager(ros, spec.map_dir, ctx.slam_plugin)
+        except Exception:
+            for plugin in reversed(selected):
+                try:
+                    plugin.close()
+                except Exception:
+                    import logging
+                    logging.getLogger(__name__).exception('plugin startup rollback failed')
+            ctx.commands.close() if hasattr(ctx.commands, 'close') else None
+            ctx.audit.close()
+            if ctx.shm is not None:
+                ctx.shm.close()
+            raise
     ctx.watch_paths = build_path_table(ctx) if ros is not None else {}
     from .guards import GuardRegistry
     ctx.guards = GuardRegistry(ctx)

@@ -1,4 +1,4 @@
 {
   "title": "Robot profiles",
-  "pages": ["index", "write-a-profile", "sensing", "mobility-and-groups", "validate-a-profile", "profile-reference"]
+  "pages": ["index", "write-a-profile", "sensing", "mobility-and-groups", "algorithm-plugins", "validate-a-profile", "profile-reference"]
 }

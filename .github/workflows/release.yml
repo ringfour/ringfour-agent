@@ -24,24 +24,24 @@ jobs:
           version = __import__('runpy').run_path('src/ringfour_agent/ringfour_agent/__init__.py')['AGENT_VERSION']
           assert os.environ['GITHUB_REF_NAME'] == 'v' + version
           assert ET.parse('src/ringfour_agent/package.xml').findtext('version') == version
-          assert 'ringfour-sdk==1.0.0' in project['dependencies']
+          assert 'ringfour-sdk==1.0.3' in project['dependencies']
           PY
           mkdir -p /tmp/sdk-release
-          gh release download v1.0.0 -R ringfour/ringfour-sdk -p SHA256SUMS -p 'ringfour_sdk-1.0.0-*.whl' -D /tmp/sdk-release
+          gh release download v1.0.3 -R ringfour/ringfour-sdk -p SHA256SUMS -p 'ringfour_sdk-1.0.3-*.whl' -D /tmp/sdk-release
           cd /tmp/sdk-release
-          grep 'ringfour_sdk-1.0.0-.*\.whl$' SHA256SUMS | sha256sum -c -
+          grep 'ringfour_sdk-1.0.3-.*\.whl$' SHA256SUMS | sha256sum -c -
       - name: Build and test distributions
         run: |
-          python -m pip install build pytest pyyaml
+          python -m pip install build pytest pyyaml /tmp/sdk-release/ringfour_sdk-1.0.3-*.whl
           python -m build
           PYTHONPATH=src/ringfour_agent python -m pytest -q tests
           python -m venv /tmp/agent-wheel-check
-          /tmp/agent-wheel-check/bin/pip install /tmp/sdk-release/ringfour_sdk-1.0.0-*.whl dist/*.whl
+          /tmp/agent-wheel-check/bin/pip install /tmp/sdk-release/ringfour_sdk-1.0.3-*.whl dist/*.whl
           cd /tmp
           /tmp/agent-wheel-check/bin/python -c 'import os; from importlib.metadata import version; from ringfour_agent.motion_journal import MotionJournal; assert version("ringfour-agent") == os.environ["GITHUB_REF_NAME"][1:]'
           cd "$GITHUB_WORKSPACE"
           python -m venv /tmp/agent-sdist-check
-          /tmp/agent-sdist-check/bin/pip install /tmp/sdk-release/ringfour_sdk-1.0.0-*.whl dist/*.tar.gz
+          /tmp/agent-sdist-check/bin/pip install /tmp/sdk-release/ringfour_sdk-1.0.3-*.whl dist/*.tar.gz
           cd /tmp
           /tmp/agent-sdist-check/bin/python -c 'import os; from importlib.metadata import version; from ringfour_agent.motion_journal import MotionJournal; assert version("ringfour-agent") == os.environ["GITHUB_REF_NAME"][1:]'
       - name: Validate and package public agent docs
@@ -73,8 +73,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RINGFOUR_SDK_READ_TOKEN || github.token }}
         run: |
-          gh release download v1.0.0 -R ringfour/ringfour-sdk -p SHA256SUMS -D /tmp
-          sed -n '/  ringfour_sdk-1.0.0-py3-none-any.whl$/ {s/ .*//;p;}' /tmp/SHA256SUMS > /tmp/sdk-sha
+          gh release download v1.0.3 -R ringfour/ringfour-sdk -p SHA256SUMS -D /tmp
+          sed -n '/  ringfour_sdk-1.0.3-py3-none-any.whl$/ {s/ .*//;p;}' /tmp/SHA256SUMS > /tmp/sdk-sha
           test -s /tmp/sdk-sha
       - uses: docker/login-action@v3
         with:

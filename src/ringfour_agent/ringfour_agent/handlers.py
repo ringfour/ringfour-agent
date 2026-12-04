@@ -261,7 +261,7 @@ def build_registry(ctx: AgentContext) -> dict[str, Handler]:
                                  "permissions": sorted(session.principal.permissions)},
                       "verified_operations": not ctx.allow_unverified_stops, "typed_trajectories": True,
                       "operation_cleanup_timeout":60., "persistent_guards":True,
-                      "integration":{"slam_backend":getattr(profile.spec.slam,"backend",None),"controllers":{name:dict(group.controllers) for name,group in ctx.groups.items()}},
+                      "integration":{"slam_backend":ctx.slam_plugin.identifier if ctx.slam_plugin is not None else None,"navigation_backend":ctx.navigation.identifier if ctx.navigation is not None else None,"slam_operations":sorted(ctx.slam_plugin.operations) if ctx.slam_plugin is not None else [],"controllers":{name:dict(group.controllers) for name,group in ctx.groups.items()}},
                       "signals":_signal_inventory(ctx), "control_session_ids": True, "task_status": True, "vendor_dispatch_receipts": True,
                       "task_retention_seconds": ctx.tasks.retention,
                       "task_record_capacity": ctx.tasks.max_records,
@@ -1491,20 +1491,11 @@ def build_registry(ctx: AgentContext) -> dict[str, Handler]:
         except ValidationError as exc:
             raise RpcError("RingfourError", f"bad goal pose: {exc}") from exc
 
-    # Nav2 error_code ranges -> NavigationFailed.reason. bt_navigator
-    # propagates the failing action's code: 2xx = ComputePathToPose
-    # (planning), 1xx = FollowPath (control). Anything else: "aborted".
-    def _nav_reason(error_code: int) -> str:
-        if 200 <= error_code < 300:
-            return "no_path"
-        if 100 <= error_code < 200:
-            return "stuck"
-        return "aborted"
-
     async def _cancel_navigation(ros, *, verify=True):
         failures = []
         try:
-            await asyncio.to_thread(ros.nav_cancel)
+            if ctx.navigation is not None:
+                await asyncio.to_thread(ctx.navigation.cancel)
         except Exception as exc:
             failures.append({"step": "cancel navigation", "error": str(exc)})
         if verify:
@@ -1536,6 +1527,7 @@ def build_registry(ctx: AgentContext) -> dict[str, Handler]:
 
     async def navigate_to(session: Session, params: dict[str, Any]) -> Any:
         ros = _require_ros(ctx)
+        navigation = ctx.navigation
         goals = params.get("_route_goals") or [_resolve_goal(params)]
         goals = [{**goal,"frame":({"@map":ctx.profile.spec.frames.map,"@odom":ctx.profile.spec.frames.odom,"@base":ctx.profile.spec.frames.base}.get(goal["frame"],goal["frame"]))} for goal in goals]
         if not ctx.allow_unverified_stops:
@@ -1552,12 +1544,13 @@ def build_registry(ctx: AgentContext) -> dict[str, Handler]:
                 if not ctx.allow_unverified_stops:
                     from .stopping import require_mobility_stop
                     require_mobility_stop(ros, ctx.profile.spec.safety.stop_verification, ctx.profile.spec.safety.feedback_max_age)
-                ros.nav_start(goal)
+                if navigation is None:
+                    raise RpcError("NavigationFailed", "profile declares no navigation action", {"reason": "no_path"})
+                navigation.start(goal)
 
         async def single_goal(handle: TaskHandle, goal,index) -> dict[str, Any]:
-            # Housekeeping per the nav restructure: clear both costmaps
-            # before every goal (there is no behavior_server to do it).
-            await asyncio.to_thread(ros.clear_costmaps)
+            if navigation is not None:
+                await asyncio.to_thread(navigation.prepare)
             try:
                 submission = asyncio.create_task(asyncio.to_thread(dispatch_navigation,goal))
                 try:
@@ -1580,13 +1573,13 @@ def build_registry(ctx: AgentContext) -> dict[str, Handler]:
             try:
                 last_report = 0.0
                 while True:
-                    outcome = await asyncio.to_thread(ros.nav_wait, 0.2)
+                    outcome = await asyncio.to_thread(navigation.wait, 0.2)
                     if outcome is not None:
                         break
                     now = time.monotonic()
                     if now - last_report >= 0.25:
                         last_report = now
-                        feedback = ros.nav_feedback()
+                        feedback = navigation.feedback()
                         if feedback is not None:
                             await handle.report(data=({**feedback,"waypoint_index":index,"waypoint_count":len(goals)} if params.get("_route_goals") else feedback))
             except asyncio.CancelledError:
@@ -1606,7 +1599,7 @@ def build_registry(ctx: AgentContext) -> dict[str, Handler]:
                 return {"outcome": "arrived"}
             if outcome["status"] == "canceled":
                 raise asyncio.CancelledError()
-            reason = _nav_reason(outcome["error_code"])
+            reason = outcome["reason"]
             raise RpcError(
                 "NavigationFailed",
                 outcome["error_msg"] or f"navigation {outcome['status']}",
@@ -1727,6 +1720,7 @@ def build_registry(ctx: AgentContext) -> dict[str, Handler]:
     async def slam_wait_for_localization(session: Session,
                                          params: dict[str, Any]) -> Any:
         slam = _require_slam(ctx)
+        slam.plugin.require("quality")
         timeout = float(params.get("timeout", 10.0))
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:

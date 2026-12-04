@@ -12,6 +12,7 @@ A camera bolted to a robot, for example, becomes an SDK camera when the profile 
 1. [Write a minimal profile](./write-a-profile.md).
 2. [Map cameras and telemetry](./sensing.md).
 3. [Describe a mobile base or joint group](./mobility-and-groups.md).
-4. [Validate the profile before using it](./validate-a-profile.md).
+4. [Select SLAM and navigation plugins](./algorithm-plugins.md).
+5. [Validate the profile before using it](./validate-a-profile.md).
 
 Use the [profile reference](./profile-reference.md) for the fields and machine-readable schema from the released Agent wheel.

@@ -22,6 +22,7 @@ ARG ROS_DISTRO=jazzy
 # --------------------------------------------------------------- builder --
 FROM ros:${ROS_DISTRO}-ros-core AS builder
 ARG ROS_DISTRO
+ARG WITH_SLAM_TOOLBOX=true
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -44,12 +45,13 @@ WORKDIR /build
 # rebuilt without the node — see slam_toolbox_shim/package.xml for why this
 # is not simply `apt install ros-jazzy-slam-toolbox` (answer: 1.4 GB).
 COPY docker/slam_toolbox_shim ./src/slam_toolbox
-RUN apt-get update \
+RUN if [ "$WITH_SLAM_TOOLBOX" = true ]; then apt-get update \
     && apt-get download "ros-${ROS_DISTRO}-slam-toolbox" \
     && dpkg-deb -x ros-"${ROS_DISTRO}"-slam-toolbox_*.deb /tmp/slam_toolbox \
     && cp -a "/tmp/slam_toolbox/opt/ros/${ROS_DISTRO}/share/slam_toolbox/srv" \
              ./src/slam_toolbox/srv \
-    && rm -rf /tmp/slam_toolbox ros-*-slam-toolbox_*.deb /var/lib/apt/lists/*
+    && rm -rf /tmp/slam_toolbox ros-*-slam-toolbox_*.deb /var/lib/apt/lists/*; \
+    else rm -rf ./src/slam_toolbox; fi
 
 COPY src/ringfour_agent ./src/ringfour_agent
 
@@ -69,23 +71,24 @@ RUN source "/opt/ros/${ROS_DISTRO}/setup.bash" \
 # --no-deps ON THE SDK IS LOAD-BEARING: its dependency list includes numpy, and
 # an unconstrained pip resolves that to numpy 2.x. Shadowing ros-core's
 # numpy 1.26 breaks rclpy's C extensions, which were compiled against it.
-ARG SDK_WHEEL_URL=https://github.com/ringfour/ringfour-sdk/releases/download/v1.0.0/ringfour_sdk-1.0.0-py3-none-any.whl
+ARG SDK_WHEEL_URL=https://github.com/ringfour/ringfour-sdk/releases/download/v1.0.3/ringfour_sdk-1.0.3-py3-none-any.whl
 ARG SDK_WHEEL_SHA256
 RUN test -n "$SDK_WHEEL_SHA256" \
     && curl -fL --retry 3 "$SDK_WHEEL_URL" -o /tmp/ringfour-sdk.whl \
     && echo "$SDK_WHEEL_SHA256  /tmp/ringfour-sdk.whl" | sha256sum -c - \
-    && mv /tmp/ringfour-sdk.whl /tmp/ringfour_sdk-1.0.0-py3-none-any.whl
+    && mv /tmp/ringfour-sdk.whl /tmp/ringfour_sdk-1.0.3-py3-none-any.whl
 RUN SITE="/opt/ringfour/lib/python$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')/site-packages" \
     && pip install --no-cache-dir --break-system-packages --target "${SITE}" \
         'pydantic>=2.5' 'websockets>=12' \
     && pip install --no-cache-dir --break-system-packages --target "${SITE}" \
-        --no-deps /tmp/ringfour_sdk-1.0.0-py3-none-any.whl \
+        --no-deps /tmp/ringfour_sdk-1.0.3-py3-none-any.whl \
     && rm -rf "${SITE}/bin"
 
 
 # --------------------------------------------------------------- runtime --
 FROM ros:${ROS_DISTRO}-ros-core AS runtime
 ARG ROS_DISTRO
+ARG WITH_NAV2=true
 ENV DEBIAN_FRONTEND=noninteractive
 
 LABEL org.opencontainers.image.title="ringfour-agent" \
@@ -108,11 +111,11 @@ LABEL org.opencontainers.image.title="ringfour-agent" \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         "ros-${ROS_DISTRO}-tf2-ros-py" \
-        "ros-${ROS_DISTRO}-nav2-msgs" \
         "ros-${ROS_DISTRO}-control-msgs" \
         "ros-${ROS_DISTRO}-controller-manager-msgs" \
         "ros-${ROS_DISTRO}-rmw-zenoh-cpp" \
         "ros-${ROS_DISTRO}-rmw-cyclonedds-cpp" \
+    && if [ "$WITH_NAV2" = true ]; then apt-get install -y --no-install-recommends "ros-${ROS_DISTRO}-nav2-msgs"; fi \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /opt/ringfour /opt/ringfour

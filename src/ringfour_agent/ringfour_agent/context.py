@@ -61,6 +61,8 @@ class AgentContext:
     # SLAM orchestration + named places (Phase 5; None when not declared).
     # without the capability in the profile).
     slam: "SlamManager | None" = None
+    slam_plugin: Any = None
+    navigation: Any = None
     places: "PlaceStore | None" = None
     # Watchable path table built from the profile (state_paths.py).
     watch_paths: dict = None  # type: ignore[assignment]

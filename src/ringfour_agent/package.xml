@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>ringfour_agent</name>
-  <version>1.0.1</version>
+  <version>1.0.2</version>
   <description>
     The ringfour agent: a robot-agnostic ROS2 node that exposes the robot
     over JSON-RPC/WebSocket to the pure-Python ringfour client SDK.
@@ -17,20 +17,18 @@
   <depend>rosidl_runtime_py</depend>
   <depend>tf2_ros_py</depend>
 
-  <!-- Interfaces the bridge speaks. slam_toolbox is here for its four .srv
-       definitions only; the node itself runs in the robot's SLAM container,
-       and the release image builds the interfaces without it (see
-       docker/slam_toolbox_shim). -->
+  <!-- Core ROS interfaces. Algorithm-specific interfaces are installed only
+       for selected plugins; the reference image includes Nav2 and the
+       SLAM Toolbox service-definition shim. -->
   <depend>action_msgs</depend>
   <depend>control_msgs</depend>
   <depend>controller_manager_msgs</depend>
   <depend>diagnostic_msgs</depend>
   <depend>geometry_msgs</depend>
-  <depend>nav2_msgs</depend>
   <depend>nav_msgs</depend>
   <depend>rcl_interfaces</depend>
   <depend>sensor_msgs</depend>
-  <depend>slam_toolbox</depend>
+  <depend>std_srvs</depend>
   <depend>std_msgs</depend>
   <depend>trajectory_msgs</depend>
 
